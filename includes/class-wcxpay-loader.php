@@ -112,6 +112,11 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 		 */
 		function add_xpay_sdk_script(){
 
+			// Only checkout (classic, blocks, order-pay) uses the SDK.
+			if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+				return;
+			}
+
 			$xpay_settings = get_option('woocommerce_xpay_settings', []);
 			$mode          = isset( $xpay_settings['mode'] ) ? $xpay_settings['mode'] : 'TEST';
 			$xpay_sdk_url  = ( 'LIVE' === $mode ) ? 'https://js.xstak.com/v5/xpay.js' : 'https://js.xstak.com/v5/xpay-stage.js';

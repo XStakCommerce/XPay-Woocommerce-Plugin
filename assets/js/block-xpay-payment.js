@@ -1,5 +1,8 @@
 jQuery('document').ready(function($ ){
 
+    // WC Blocks also loads this on the cart page, where the SDK isn't loaded.
+    if (typeof XPay === 'undefined') return;
+
     const WC_XPAY = new XPay({ publishableKey: wc_xpay.publishableKey, accountId: wc_xpay.accountId });
 
     window.WC_XPAY = WC_XPAY; // to be utilized in payment block.

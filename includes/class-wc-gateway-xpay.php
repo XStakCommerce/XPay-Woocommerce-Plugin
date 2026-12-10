@@ -403,10 +403,13 @@ if ( ! class_exists( 'WC_Gateway_Xpay' ) ) {
          * @param string  $hook page hook.
          */
 		public function payment_scripts() {
-			
-			$path = "/frontend/build/static";
-			wp_enqueue_script("wc_xpay_widget_js", WCXPAY_ASSETS_DIR_URL.$path."/js/main.js", array('jquery'), rand(), false);
-			wp_enqueue_script("wc_xpay_widget_payment", WCXPAY_ASSETS_DIR_URL."js/xpay-payment.js", array('jquery'), rand(), false);
+
+			// The widget is only used on checkout / order-pay; don't load it site-wide.
+			if ( ! is_checkout() || is_order_received_page() || 'yes' !== $this->enabled ) {
+				return;
+			}
+
+			wp_enqueue_script("wc_xpay_widget_payment", WCXPAY_ASSETS_DIR_URL."js/xpay-payment.js", array('jquery'), WCXPAY_VERSION, false);
 
 			$xpay_config = [
 				'publishableKey' => $this->get_public_key(),
@@ -418,8 +421,6 @@ if ( ! class_exists( 'WC_Gateway_Xpay' ) ) {
 				'wc_xpay',
 				$xpay_config
 			);
-			//wp_register_style("wc_xpay_widget_css", WCXPAY_ASSETS_DIR_URL.$path."/css/main.css", array(), "1.0", "all");
-			wp_enqueue_style("wc_xpay_widget_css", WCXPAY_ASSETS_DIR_URL.$path."/css/main.css", array(), "1.0", "all");
 		}
         
 		/**

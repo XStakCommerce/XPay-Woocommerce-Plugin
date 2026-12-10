@@ -1,7 +1,5 @@
 <?php
 //  Enqueque css and js 
-wp_enqueue_script("wc_xpay_widget_js");
-wp_enqueue_style("wc_xpay_widget_css");
 wp_enqueue_script("wc_xpay_widget_payment");
 ?>
 <div id="wc_xpay-wrapper">  
