@@ -47,7 +47,7 @@ final class WCXPAY_BlockPaymentMethod extends AbstractPaymentMethodType {
     public function get_payment_method_script_handles() {
 		
 		$script_path       = 'assets/js/frontend/blocks.js';
-		$script_asset_path = WCXPAY_PLUGIN_DIR_URL. '/assets/js/frontend/blocks.asset.php';
+		$script_asset_path = WCXPAY_PLUGIN_DIR . '/assets/js/frontend/blocks.asset.php';
 		$script_asset      = file_exists( $script_asset_path )
 			? require( $script_asset_path )
 			: array(
@@ -64,22 +64,15 @@ final class WCXPAY_BlockPaymentMethod extends AbstractPaymentMethodType {
 			true
 		);
 
-		$path = "/frontend/build/static";
-		wp_register_script("wc_xpay_widget_js", WCXPAY_ASSETS_DIR_URL.$path."/js/main.js", array(), rand(), false);
-		wp_register_script("wc_xpay_block_widget_payment", WCXPAY_ASSETS_DIR_URL."/js/block-xpay-payment.js", array('jquery'), rand(), false);
+		wp_register_script( 'wc_xpay_apple_pay', WCXPAY_ASSETS_DIR_URL . 'js/xpay-apple-pay.js', array(), WCXPAY_VERSION, false );
+		wp_register_script("wc_xpay_block_widget_payment", WCXPAY_ASSETS_DIR_URL."/js/block-xpay-payment.js", array('jquery', 'wp-data', 'wp-hooks', 'wp-notices', 'wc_xpay_apple_pay'), WCXPAY_VERSION, false);
 
-		$xpay_config = [
-			'publishableKey' => $this->gateway->get_public_key(),
-			'accountId'      => $this->gateway->get_acccounId(),
-			'hmacSecret'     => $this->gateway->get_hmac_secret(),
-			'ajax_url'  => admin_url( 'admin-ajax.php' ),
-		];
 		wp_localize_script(
 			'wc_xpay_block_widget_payment',
 			'wc_xpay',
-			$xpay_config
+			$this->gateway->get_frontend_config()
 		);
-		return [ 'wc_xpay_widget_js','wc_xpay_block_widget_payment','wc-xpay-payment-block' ];
+		return [ 'wc_xpay_block_widget_payment','wc-xpay-payment-block' ];
 	}
 
 	/**

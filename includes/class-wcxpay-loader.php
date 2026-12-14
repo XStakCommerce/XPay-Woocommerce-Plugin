@@ -35,14 +35,28 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 				register_rest_route( 'xpay/v1', 'update_payment/bank', array(
 				  'methods' => 'POST',
 				  'callback' => array( $this, 'update_payment_status'),
-				
+				  'permission_callback' => array( $this, 'authenicate_webhook'),
 				) );
 			});
-			
-			add_action( 'wp_ajax_wcxpay_check_payment', array( $this, 'check_payment_intent_status' ) );
-			add_action( 'wp_ajax_nopriv_wcxpay_check_payment', array( $this, 'check_payment_intent_status' ) );
 
 			add_action('wc_xpay_api_error', [$this, 'send_error_notification'], 10, 4);
+			add_action('woocommerce_thankyou_xpay', [$this, 'show_payment_status'] );
+			add_filter('woocommerce_update_order_review_fragments', [$this, 'add_cart_total_fragment'] );
+		}
+
+		/**
+		 * Send the cart total with each classic checkout refresh, for the Apple Pay sheet amount.
+		 * Sent as its own key (it matches no element, so WooCommerce replaces nothing) rather than inside the
+		 * payment box: a changed payment box is redrawn, which would clear card details the shopper already typed.
+		 * @param array $fragments
+		 *
+		 * @return array
+		 */
+		function add_cart_total_fragment( $fragments ){
+			if ( WC()->cart ) {
+				$fragments['xpay_cart_total'] = WC()->cart->get_total( 'edit' );
+			}
+			return $fragments;
 		}
 
 		/**
@@ -114,13 +128,15 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 		 */
 		function add_xpay_sdk_script(){
 
-			$xpay_settings = get_option('woocommerce_xpay_settings', []); 
-			$xpay_sdk_url  = 'https://js.xstak.com/xpay.js';
-			if( !empty($xpay_settings) &&  isset($xpay_settings['sdk_url']) ){
-			
-				$xpay_sdk_url = $xpay_settings['sdk_url'];
+			// Only checkout (classic, blocks, order-pay) uses the SDK.
+			if ( ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+				return;
 			}
-			?><script defer src="<?=$xpay_sdk_url?>"></script><?php
+
+			$xpay_settings = get_option('woocommerce_xpay_settings', []);
+			$mode          = isset( $xpay_settings['mode'] ) ? $xpay_settings['mode'] : 'TEST';
+			$xpay_sdk_url  = ( 'LIVE' === $mode ) ? 'https://js.xstak.com/v5/xpay.js' : 'https://js.xstak.com/v5/xpay-stage.js';
+			?><script defer src="<?php echo esc_url( $xpay_sdk_url ); ?>"></script><?php
 		}
 
 		
@@ -136,18 +152,18 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 			$signature_header  = $request->get_header('X-Signature');
 
 			$body = $request->get_body();
-			$data = json_decode($body);
 
 			$wc_xpay_gateway     = WC()->payment_gateways->payment_gateways()['xpay'];
 			$webhook_hmac_secret = $wc_xpay_gateway->get_webhook_hmac_secret();
 
-			$signature = hash_hmac('sha256',json_encode( $data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $webhook_hmac_secret );
-	
-			if( $signature_header == $signature){
-				return true;
+			if ( empty( $webhook_hmac_secret ) || empty( $signature_header ) || '' === $body ) {
+				return false;
 			}
-	
-			return false;
+
+			// XPay signs the exact bytes it sends, so sign the raw body (re-encoding the JSON can change it).
+			$signature = hash_hmac( 'sha256', $body, $webhook_hmac_secret );
+
+			return hash_equals( $signature, (string) $signature_header );
 
 		}
 		/**
@@ -163,7 +179,7 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 		
 			// Log webhook payload data if enabled
 			$wc_xpay_gateway = WC()->payment_gateways->payment_gateways()['xpay'];
-			if( $wc_xpay_gateway->debug_log == 'yes' ){
+			if( $wc_xpay_gateway->get_option( 'debug_log' ) == 'yes' ){
 				$logger = wc_get_logger();
         		$log_entry = print_r($body, 1);
         		$logger->info( $log_entry, array( 'source' => WCXPAY_LOG_FILENAME ) );
@@ -175,10 +191,12 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 
 			if( $data->status == 'succeeded'){
 
-				global $wpdb;
-				$table = $wpdb->prefix.'postmeta';
-				$prepare_guery = $wpdb->prepare( "SELECT post_id FROM $table where meta_key ='xpay_pi' and meta_value = '%s'", $data->payment_intent_id );
-				$order_ids = $wpdb->get_col( $prepare_guery );
+				$xpay_pi = isset( $data->payment_intent_id ) ? (string) $data->payment_intent_id : '';
+				if( ! preg_match( '/^[A-Za-z0-9_-]+$/', $xpay_pi ) ){
+					return new WP_Error( '400', 'Invalid payment intent id.' );
+				}
+
+				$order_ids = $this->get_order_ids_by_intent( $xpay_pi );
 				
 				if(empty($order_ids)){
 					return new WP_Error( '404', 'Could not find order for the payment.' );
@@ -189,6 +207,10 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 
 				if( !$order ){
 					return new WP_Error( '404', 'Order not found.' );
+				}
+
+				if( $order->is_paid() ){
+					return new WP_REST_Response([ 'success' => true, 'message' => 'Order already paid.' ] );
 				}
 
 				$transaction         = $data->transaction_details;
@@ -206,15 +228,53 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
         }
 
 		/**
-         * Callback handler of check PI status.
-         */
-		function check_payment_intent_status(){
+		 * Order ids that carry the given payment intent id.
+		 * @param string $xpay_pi
+		 *
+		 * @return array
+		 */
+		function get_order_ids_by_intent( $xpay_pi ){
+			// wc_get_orders works on both the legacy posts store and HPOS.
+			return wc_get_orders( [ 'limit' => 1, 'return' => 'ids', 'meta_key' => 'xpay_pi', 'meta_value' => $xpay_pi ] );
+		}
 
-			$xpay_pi         = sanitize_text_field( wp_unslash( $_POST['xpay_pi'] ) );
-			$wc_xpay_gateway = WC()->payment_gateways->payment_gateways()['xpay'];
-			$xpay_api        = new XPay_API( $wc_xpay_gateway->get_acccounId(), $wc_xpay_gateway->get_secret_key(), $wc_xpay_gateway->get_hmac_secret(),$wc_xpay_gateway->mode, $wc_xpay_gateway->debug_log );
-			$intent_response = $xpay_api->get_intent( $xpay_pi );
-			wp_send_json($intent_response,200);	
+		/**
+		 * Order-received page: tell the shopper whether XPay actually took the payment.
+		 * Runs inside WooCommerce's order page (already checked against the order key), so there is no extra public endpoint.
+		 * Display only: the order is still marked paid only by the signed webhook.
+		 * @param int $order_id
+		 */
+		function show_payment_status( $order_id ){
+			$order   = wc_get_order( $order_id );
+			$xpay_pi = $order ? (string) $order->get_meta( 'xpay_pi' ) : '';
+			if( ! $order || $order->is_paid() || '' === $xpay_pi ){
+				return;
+			}
+
+			$status = $this->get_intent_status( $xpay_pi );
+			if( 'succeeded' === $status ){
+				$message = __( 'Payment received. Your order will be confirmed shortly.', 'woocommerce-gateway-xpay' );
+			} elseif( 'requires_payment_method' === $status ){
+				$message = __( 'Payment not completed. Your order has not been paid. Please place your order again or contact the store.', 'woocommerce-gateway-xpay' );
+			} elseif( '' !== $status ){
+				$message = __( 'Your payment is still being processed. Your order will be updated once the payment is confirmed.', 'woocommerce-gateway-xpay' );
+			} else {
+				return; // XPay could not be reached: keep the standard WooCommerce page.
+			}
+			echo '<div class="woocommerce-info">' . esc_html( $message ) . '</div>';
+		}
+
+		/**
+		 * Current status of a payment intent on XPay, '' if it could not be read.
+		 * @param string $xpay_pi
+		 *
+		 * @return string
+		 */
+		function get_intent_status( $xpay_pi ){
+			$gateway  = WC()->payment_gateways->payment_gateways()['xpay'];
+			$xpay_api = new XPay_API( $gateway->get_acccounId(), $gateway->get_secret_key(), $gateway->get_hmac_secret(), $gateway->get_option( 'mode', 'TEST' ), $gateway->get_option( 'debug_log' ) );
+			$response = $xpay_api->get_intent( $xpay_pi );
+			return ( ! empty( $response['success'] ) && isset( $response['data']['pi_status'] ) ) ? (string) $response['data']['pi_status'] : '';
 		}
 
 		/**
@@ -228,7 +288,7 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 		function send_error_notification( $response, $request_url, $headers, $body  ){
 			
 			$wc_xpay_gateway = WC()->payment_gateways->payment_gateways()['xpay'];
-			$error_notification_recipients = $wc_xpay_gateway->error_notification_recipient;
+			$error_notification_recipients = $wc_xpay_gateway->get_option( 'error_notification_recipient' );
 
 			if( empty($error_notification_recipients)){
 				return ;  // No notification recipients.
