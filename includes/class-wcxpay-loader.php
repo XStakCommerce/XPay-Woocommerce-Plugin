@@ -41,6 +41,22 @@ if ( ! class_exists( 'WCXPAY_Loader' ) ) {
 
 			add_action('wc_xpay_api_error', [$this, 'send_error_notification'], 10, 4);
 			add_action('woocommerce_thankyou_xpay', [$this, 'show_payment_status'] );
+			add_filter('woocommerce_update_order_review_fragments', [$this, 'add_cart_total_fragment'] );
+		}
+
+		/**
+		 * Send the cart total with each classic checkout refresh, for the Apple Pay sheet amount.
+		 * Sent as its own key (it matches no element, so WooCommerce replaces nothing) rather than inside the
+		 * payment box: a changed payment box is redrawn, which would clear card details the shopper already typed.
+		 * @param array $fragments
+		 *
+		 * @return array
+		 */
+		function add_cart_total_fragment( $fragments ){
+			if ( WC()->cart ) {
+				$fragments['xpay_cart_total'] = WC()->cart->get_total( 'edit' );
+			}
+			return $fragments;
 		}
 
 		/**

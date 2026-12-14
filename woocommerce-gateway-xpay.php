@@ -1,10 +1,10 @@
 <?php
 /**
  * Plugin Name: WooCommerce XPay Gateway
- * Description: Take card, wallet & GPay payments on your store using XPay.
+ * Description: Take card, Jazzcash, Easypaisa, Apple Pay & Google Pay payments on your store using XPay.
  * Author: XStak
  * Author URI: https://www.xstak.com/
- * Version: 2.3.0
+ * Version: 3.0.0
  * Text Domain: woocommerce-gateway-xpay
  */
 
@@ -13,7 +13,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 
-define( 'WCXPAY_VERSION', '2.2.0' );
+define( 'WCXPAY_VERSION', '2.3.0' );
 define( 'WCXPAY_PLUGIN_DIR', __DIR__ );
 define( 'WCXPAY_PLUGIN_NAME', 'WooCommerce Xpay Gateway' );
 define( 'WCXPAY_PLUGIN_DIR_URL', plugin_dir_url( __FILE__ ) );

@@ -215,6 +215,9 @@ if ( ! class_exists( 'WC_Gateway_Xpay' ) ) {
 				$data['encryptionKey'] = $pi_data['encryptionKey']; 
 				$data['customer']      = [ 'name' => htmlspecialchars(trim($order->get_billing_first_name().''.$order->get_billing_last_name()))];
 				$data['redirect']      = $this->get_return_url( $order );
+				// Apple Pay checks these against the total it showed in the Apple Pay sheet before confirming.
+				$data['amount']        = isset( $pi_data['amount'] ) ? $pi_data['amount'] : $order->get_total();
+				$data['currency']      = isset( $pi_data['currency'] ) ? $pi_data['currency'] : '';
                 $message = '<div class="wc-block-components-notice-banner is-info woocommerce-info">Please wait while we process your payment.</div>';
 			}
 
@@ -409,18 +412,32 @@ if ( ! class_exists( 'WC_Gateway_Xpay' ) ) {
 				return;
 			}
 
-			wp_enqueue_script("wc_xpay_widget_payment", WCXPAY_ASSETS_DIR_URL."js/xpay-payment.js", array('jquery'), WCXPAY_VERSION, false);
+			wp_register_script( 'wc_xpay_apple_pay', WCXPAY_ASSETS_DIR_URL . 'js/xpay-apple-pay.js', array(), WCXPAY_VERSION, false );
+			wp_enqueue_script("wc_xpay_widget_payment", WCXPAY_ASSETS_DIR_URL."js/xpay-payment.js", array('jquery', 'wc_xpay_apple_pay'), WCXPAY_VERSION, false);
 
-			$xpay_config = [
-				'publishableKey' => $this->get_public_key(),
-				'accountId'      => $this->get_acccounId(),
-				'ajax_url'       => admin_url( 'admin-ajax.php' ),
-			];
 			wp_localize_script(
 				'wc_xpay_widget_payment',
 				'wc_xpay',
-				$xpay_config
+				$this->get_frontend_config()
 			);
+		}
+
+		/**
+		 * Settings the checkout scripts need (classic and block checkout).
+		 * @return array
+		 */
+		public function get_frontend_config() {
+			return [
+				'publishableKey' => $this->get_public_key(),
+				'accountId'      => $this->get_acccounId(),
+				'ajax_url'       => admin_url( 'admin-ajax.php' ),
+				// Apple Pay sheet details. The amount is the live cart total, read on the page.
+				'applePay'       => [
+					'currency'  => get_woocommerce_currency(),
+					'country'   => WC()->countries->get_base_country(),
+					'storeName' => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
+				],
+			];
 		}
         
 		/**

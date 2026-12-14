@@ -47,12 +47,15 @@ function processSuccess( data ) {
 	
 	try {
 		let customer = xpay_data.customer ;
-		const response = window.WC_XPAY.confirmPayment({
+		const applePay = window.wcXpayApplePay || {};
+		const response = ( applePay.state === 'submitting'
+		? applePay.confirm( xpay_data )
+		: window.WC_XPAY.confirmPayment({
 		  paymentMethodType: "card",
 		  clientSecret: xpay_data.clientSecret,
 		  customer: customer,
 		  encryptionKey: xpay_data.encryptionKey,
-		})
+		}) )
 		.then((res) => {
 
 		  console.log(res);

@@ -1,1 +1,1 @@
-<?php return array('dependencies' => array('react', 'wc-blocks-registry', 'wc-settings', 'wp-element', 'wp-hooks', 'wp-html-entities'), 'version' => 'v5sdk-20261021');
+<?php return array('dependencies' => array('react', 'wc-blocks-registry', 'wc-settings', 'wp-element', 'wp-hooks', 'wp-html-entities'), 'version' => '4b657dcb286cd453c9f505c1eed884bb');
